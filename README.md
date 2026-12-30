@@ -18,17 +18,12 @@ RENDER_EXTERNAL_URL = os.getenv("RENDER_EXTERNAL_URL", "").strip()
 
 MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
-if not TELEGRAM_BOT_TOKEN:
-    raise RuntimeError("Missing TELEGRAM_BOT_TOKEN")
-
-if not GEMINI_API_KEY:
-    raise RuntimeError("Missing GEMINI_API_KEY")
+if not TELEGRAM_BOT_TOKEN or not GEMINI_API_KEY:
+    raise RuntimeError("Missing required environment variables")
 
 gemini = genai.Client(api_key=GEMINI_API_KEY)
 
-TELEGRAM_API = (
-    f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
-)
+TELEGRAM_API = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}"
 
 user_modes = {}
 
@@ -83,44 +78,30 @@ async def ask_gemini(prompt, audio=None, mime_type=None):
         )
 
     result = await asyncio.to_thread(generate)
-
     return result.text or "I couldn't generate a response. Try again."
 
 
 def format_answers(text):
-    return (
-        "👑 RIZZ KING\n\n"
-        + text.strip()
-        + "\n\n— Your wingman, Rizz King."
-    )
+    return "👑 RIZZ KING\n\n" + text.strip() + "\n\n— Your wingman."
 
 
 async def handle_text(chat_id, user_id, message):
     mode = get_mode(user_id)
 
     prompt = f"""
-You are RIZZ KING, a clever and entertaining
-conversation and reply assistant.
-
-Your personality:
-- Confident
-- Creative
-- Funny when appropriate
-- Smooth and respectful
-- Natural, never robotic
+You are RIZZ KING, a clever conversation assistant.
 
 User mode: {mode}
 
-IMPORTANT RULES:
-1. Give exactly THREE different answers.
-2. Label them Answer 1, Answer 2 and Answer 3.
-3. Make each answer different.
-4. Keep answers natural and easy to send.
-5. Avoid Nigerian Pidgin.
-6. Never make responses sexually explicit.
-7. Match the user's situation and tone.
-8. In nonchalant mode, sound calm, effortless
-   and unbothered without being unnecessarily rude.
+Give exactly THREE different answers.
+Label them Answer 1, Answer 2 and Answer 3.
+
+Rules:
+- Be confident, creative and natural.
+- No Nigerian Pidgin.
+- Keep responses respectful.
+- Never make responses sexually explicit.
+- In nonchalant mode, sound calm and effortlessly confident.
 
 User's request:
 {message}
@@ -131,55 +112,37 @@ User's request:
 
 
 async def handle_voice(chat_id, user_id, voice):
-    file_id = voice.get("file_id")
-
-    if not file_id:
-        await send_message(chat_id, "I couldn't access that voice note.")
-        return
-
     file_info = await telegram("getFile", {
-        "file_id": file_id
+        "file_id": voice["file_id"]
     })
 
     file_path = file_info["result"]["file_path"]
 
     async with httpx.AsyncClient(timeout=60) as client:
         response = await client.get(
-            f"https://api.telegram.org/file/bot"
-            f"{TELEGRAM_BOT_TOKEN}/{file_path}"
+            f"https://api.telegram.org/file/bot{TELEGRAM_BOT_TOKEN}/{file_path}"
         )
         response.raise_for_status()
         audio_data = response.content
 
-    mode = get_mode(user_id)
-
     prompt = f"""
+Listen to this voice note and understand it.
+
 You are RIZZ KING.
+Suggest exactly THREE different replies.
+Label them Answer 1, Answer 2 and Answer 3.
 
-Listen to the attached voice note and understand
-what the speaker is saying.
+Mode: {get_mode(user_id)}
 
-Suggest exactly THREE possible replies.
-
-User mode: {mode}
-
-Rules:
-- Label the replies Answer 1, Answer 2 and Answer 3.
-- Make each reply different.
-- Keep them natural, respectful and useful.
-- Do not use Nigerian Pidgin.
-- Do not make up details that aren't in the voice note.
-- In nonchalant mode, keep the replies calm and effortless.
-
-Give the replies only.
+Be natural, respectful and helpful.
+Do not use Nigerian Pidgin.
+Do not invent details.
 """
-
-    mime_type = voice.get("mime_type", "audio/ogg")
 
     answer = await ask_gemini(
         prompt,
         audio=audio_data,
-        mime_type=mime_type
+        mime_type=voice.get("mime_type", "audio/ogg")
     )
 
     await send_message(chat_id, format_answers(answer))
@@ -193,7 +156,6 @@ async def handle_update(update):
 
     chat_id = message["chat"]["id"]
     user_id = str(message["from"]["id"])
-
     text = (message.get("text") or "").strip()
 
     if text.startswith("/start"):
@@ -201,15 +163,14 @@ async def handle_update(update):
             chat_id,
             "👑 WELCOME TO RIZZ KING!\n\n"
             "Your personal AI wingman is ready.\n\n"
-            "Send me a message or voice note and "
-            "I'll give you three possible replies.\n\n"
+            "Send a message or voice note for THREE possible replies.\n\n"
             "COMMANDS:\n"
-            "/help - Show commands\n"
-            "/nonchalant - Activate Nonchalant Mode\n"
-            "/normal - Return to Normal Mode\n"
-            "/random - Get Random Rizz\n"
-            "/challenge - Daily Challenge\n\n"
-            "Let's cook. 🔥"
+            "/help\n"
+            "/nonchalant\n"
+            "/normal\n"
+            "/random\n"
+            "/challenge\n\n"
+            "Let's cook! 🔥"
         )
         return
 
@@ -217,13 +178,12 @@ async def handle_update(update):
         await send_message(
             chat_id,
             "👑 RIZZ KING COMMANDS\n\n"
-            "/start - Start the bot\n"
-            "/help - Show this menu\n"
-            "/nonchalant - Calm, unbothered replies\n"
-            "/normal - Normal response style\n"
+            "/start - Start bot\n"
+            "/help - Show commands\n"
+            "/nonchalant - Activate Nonchalant Mode\n"
+            "/normal - Normal Mode\n"
             "/random - Random Rizz\n"
-            "/challenge - Daily Challenge\n\n"
-            "You can also send text or voice notes."
+            "/challenge - Daily Challenge"
         )
         return
 
@@ -231,9 +191,8 @@ async def handle_update(update):
         user_modes[user_id] = "nonchalant"
         await send_message(
             chat_id,
-            "😎 NONCHALANT MODE ACTIVATED.\n\n"
-            "Calm. Confident. Unbothered.\n"
-            "Rizz King has entered another level."
+            "😎 NONCHALANT MODE ACTIVATED!\n\n"
+            "Calm. Confident. Unbothered."
         )
         return
 
@@ -241,8 +200,7 @@ async def handle_update(update):
         user_modes[user_id] = "normal"
         await send_message(
             chat_id,
-            "👑 NORMAL MODE ACTIVATED.\n\n"
-            "Your Rizz King is back to normal."
+            "👑 NORMAL MODE ACTIVATED!"
         )
         return
 
@@ -258,14 +216,13 @@ async def handle_update(update):
         style = random.choice(styles)
 
         prompt = f"""
-Generate exactly THREE original, creative,
-respectful conversation-opening lines.
+Generate exactly THREE original conversation-opening lines.
 
 Style: {style}
 
-No Nigerian Pidgin.
 Label Answer 1, Answer 2 and Answer 3.
-Keep each line short and natural.
+Keep each line short, natural and respectful.
+No Nigerian Pidgin.
 """
 
         answer = await ask_gemini(prompt)
@@ -299,8 +256,7 @@ Keep each line short and natural.
         except Exception:
             await send_message(
                 chat_id,
-                "I couldn't process that voice note. "
-                "Please try again."
+                "I couldn't process that voice note. Please try again."
             )
         return
 
@@ -342,7 +298,6 @@ async def webhook(request: Request):
             )
 
     update = await request.json()
-
     asyncio.create_task(handle_update(update))
 
     return {"ok": True}
@@ -363,3 +318,4 @@ async def startup():
 
         await telegram("setWebhook", data)
 
+        
